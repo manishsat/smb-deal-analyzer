@@ -1,0 +1,20 @@
+{
+  "name": "smb-deal-analyzer",
+  "owner": {
+    "name": "Manish Satwani",
+    "url": "https://github.com/manishsat"
+  },
+  "metadata": {
+    "description": "Marketplace hosting the SMB Deal Analyzer plugin for researching closed small-business acquisitions and SBA 7(a) financing."
+  },
+  "plugins": [
+    {
+      "name": "smb-deal-analyzer",
+      "description": "Research who bought a small business, whether the buyer is an individual or private equity firm, SBA 7(a) financing, implied purchase price, DSCR, and prior owners — output as plain-English PDF, Word, HTML, and Markdown reports.",
+      "version": "1.0.0",
+      "source": "./",
+      "category": "productivity",
+      "homepage": "https://github.com/manishsat/smb-deal-analyzer"
+    }
+  ]
+}

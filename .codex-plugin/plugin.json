@@ -1,0 +1,39 @@
+{
+  "name": "smb-deal-analyzer",
+  "version": "1.0.0",
+  "author": {
+    "name": "Manish Satwani",
+    "url": "https://github.com/manishsat"
+  },
+  "homepage": "https://github.com/manishsat/smb-deal-analyzer",
+  "repository": "https://github.com/manishsat/smb-deal-analyzer",
+  "description": "Research who bought a small business, SBA 7(a) financing, implied purchase price, debt service, DSCR, and recent prior owners.",
+  "license": "MIT",
+  "keywords": [
+    "smb",
+    "acquisition",
+    "due-diligence",
+    "sba-7a",
+    "small-business",
+    "valuation",
+    "dscr",
+    "deal-analysis"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "SMB Deal Analyzer",
+    "shortDescription": "Analyze closed small-business deals, SBA loans, and buyers.",
+    "longDescription": "SMB Deal Analyzer investigates who acquired a small business, whether the buyer is an individual operator or private equity firm, pulls official U.S. SBA 7(a) FOIA loan records, estimates the purchase price and DSCR, traces the last two prior owners, and generates plain-English PDF, Word, HTML, and Markdown reports.",
+    "category": "Research",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Who bought [Business Name] at [Address] and how much did they likely pay?",
+      "Check SBA 7(a) loans for [Address] and calculate debt service and DSCR",
+      "Generate a plain-English PDF and Word Business Sale & Buyer Report"
+    ]
+  }
+}

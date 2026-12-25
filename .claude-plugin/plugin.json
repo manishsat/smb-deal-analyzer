@@ -1,0 +1,22 @@
+{
+  "name": "smb-deal-analyzer",
+  "version": "1.0.0",
+  "author": {
+    "name": "Manish Satwani",
+    "url": "https://github.com/manishsat"
+  },
+  "homepage": "https://github.com/manishsat/smb-deal-analyzer",
+  "repository": "https://github.com/manishsat/smb-deal-analyzer",
+  "description": "Research who bought a small business, whether the buyer is an individual or private equity firm, how it was financed (SBA 7(a) FOIA loans & state filings), implied purchase price, DSCR, and recent prior owners — generating plain-English PDF, Word, HTML, and Markdown reports.",
+  "license": "MIT",
+  "keywords": [
+    "smb",
+    "acquisition",
+    "due-diligence",
+    "sba-7a",
+    "small-business",
+    "valuation",
+    "dscr",
+    "deal-analysis"
+  ]
+}
