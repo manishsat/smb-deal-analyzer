@@ -181,6 +181,13 @@ python3 scripts/deal_analyzer.py render-report \
      companies inside a store's own Ownership History row.
    - Always distinguish verified government **facts** from calculated or
      estimated figures.
+   - **Single-deal focus — NO unsolicited comps / "Market Context":** Do **not**
+     include unrelated nearby businesses, regional loan comparisons, or a
+     "Market Context" table unless the user explicitly asks for comparable
+     sales. On **zero-SBA deals**, simply state **"No SBA 7(a) loan found"**,
+     omit purchase-price back-solve/loan-sensitivity tables, and summarize
+     likely non-SBA financing (cash, conventional loan, seller financing, or
+     HELOC).
 
 ## Utility Script Subcommands (`scripts/deal_analyzer.py`)
 

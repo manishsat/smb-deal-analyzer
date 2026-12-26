@@ -9,10 +9,16 @@
 
 ### WA Secretary of State — Corporations & Charities (CCFS)
 - **URL:** `https://ccfs.sos.wa.gov/#/BusinessSearch`
-- **Bot protection:** Now uses **Cloudflare Turnstile** on searches — pause for
-  the user to complete verification if prompted.
-- **Search by:** UBI number (no spaces/hyphens) or Business Name. Check **both
-  Active and Inactive/Dissolved** records when building the prior-owner chain.
+- **Bot protection:** Uses **Cloudflare Turnstile** on searches — pause for
+  the user to complete verification if prompted. If WA SOS displays the
+  **"System verification in progress, please wait."** popup with a green
+  **OK** button (triggered by back-to-back searches), stop immediately and ask
+  the user to click **OK** once Cloudflare shows **Success!**.
+- **Search by:** Exact **UBI number** (no spaces/hyphens) or **exact legal
+  entity name**. **Do not** run broad personal-name/governor searches for
+  common names (e.g., `"Eric Lee"`, `"John Smith"`) unless explicitly asked—they
+  match 40+ unrelated companies and trigger Turnstile rate-limit popups. Check
+  **both Active and Inactive/Dissolved** records for the target address/entity.
 - **Extract:** Exact Business Name, UBI, Business Type (`WA PROFIT CORPORATION`
   vs. `FOREIGN`), Formation Date, Status, Expiration Date, Jurisdiction (WA vs.
   DE/CA), Principal Office & Mailing Address, Registered Agent, **all Governors

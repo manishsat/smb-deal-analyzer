@@ -29,7 +29,7 @@ from typing import Any
 
 SBA_DATASET_PAGE = "https://data.sba.gov/dataset/7a-504-foia"
 DEFAULT_CACHE_DIR = os.path.expanduser("~/.cache/smb-deal-analyzer")
-USER_AGENT = "smb-deal-analyzer/1.0.1 (+https://data.sba.gov)"
+USER_AGENT = "smb-deal-analyzer/1.0.2 (+https://data.sba.gov)"
 MIN_REQUEST_INTERVAL_SEC = 1.0  # Polite cap: 1 req/sec
 _last_request_ts = 0.0
 
