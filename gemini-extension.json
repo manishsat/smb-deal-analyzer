@@ -1,5 +1,5 @@
 {
   "name": "smb-deal-analyzer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Research who bought a small business, SBA 7(a) financing, implied purchase price, debt service, DSCR, and recent prior owners."
 }

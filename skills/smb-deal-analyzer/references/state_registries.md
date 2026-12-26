@@ -17,6 +17,14 @@
   vs. `FOREIGN`), Formation Date, Status, Expiration Date, Jurisdiction (WA vs.
   DE/CA), Principal Office & Mailing Address, Registered Agent, **all Governors
   / Officers**, and Filing History dates.
+- **Filing History PDFs & new tabs:** Under *View Documents*, **skip
+  `CONFIRMATION LETTER` rows by default** (they are payment/submission receipts,
+  not officer/ownership filings—check them only if the fulfilled report is
+  missing or receipt proof is specifically needed). Only inspect
+  `AMENDED ANNUAL REPORT - FULFILLED`, `INITIAL REPORT`, or
+  `CERTIFICATE OF FORMATION` when verifying a governor change. Clicking a PDF
+  icon opens a **new tab or download**; switch to the new tab if accessible,
+  or immediately ask the user to open/share the PDF rather than stalling.
 - **Note:** A prior owner LLC remaining `ACTIVE` post-sale is normal (taxes,
   401(k) wind-down, or seller note).
 
@@ -26,9 +34,14 @@
   for the user to click Continue and verify.
 - **Steps:** *Browse names* → *Search name of a debtor that is an organization*
   → enter legal entity name (also retry without `INC.` / `LLC` punctuation).
-- **Critical check:** Inspect **EVERY row** in the table, including **`Paper
-  Record`** entries without downloadable PDFs! Bank/SBA acquisition liens often
-  appear only as `Paper Record` rows.
+- **Critical check (new tabs & Paper Records):**
+  - Clicking a PDF icon opens **`filingDetail.aspx` in a new tab** (not the
+    same tab!). Switch to that newly opened tab if accessible; if it triggers a
+    file download that cannot be previewed inline, ask the user to share the
+    downloaded PDF path rather than stalling on Step 4.
+  - Inspect **EVERY row** in the table, including **`Paper Record`** entries
+    without downloadable PDFs! Bank/SBA acquisition liens often appear only as
+    `Paper Record` rows.
 - **Separate lien types:** Equipment lessor (copier/POS lease assumption via
   UCC-3) vs. Bank / Credit Union (blanket acquisition-loan lien).
 

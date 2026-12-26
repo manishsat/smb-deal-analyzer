@@ -18,8 +18,12 @@ lender, SBA 7(a) loan terms, implied purchase price, DSCR, and ownership
 chain**—strictly separating **verified government records** from
 **calculated estimates**.
 
-> **Status:** Drafted in-folder for review (not installed globally or in
-> `.agents/skills/`).
+## Output Folder Rule (MANDATORY)
+
+Always save **every** file for a deal—both intermediate JSONs and the final
+`.pdf`, `.docx`, `.html`, and `.md` reports—inside a single per-business
+subfolder: **`smb-deal-analyzer-runs/<business-slug>/`** (outside this plugin
+repo). **Never** write report files directly into the workspace root.
 
 ## Priority Model (P0 Fast First)
 
@@ -104,18 +108,22 @@ python3 scripts/deal_analyzer.py model-deal \
   --seller-note 0 \
   --output out/model.json
 
-# 5. Render plain-English Business Sale & Buyer Report as PDF + Word (.docx) + HTML + MD
+# 5. Render Business Sale & Buyer Report as PDF + Word (.docx) + HTML + MD
+#    Save EVERYTHING inside smb-deal-analyzer-runs/<business-slug>/!
 python3 scripts/deal_analyzer.py render-report \
   --deal-name "Harbor Mail & Print (Anytown, WA)" \
   --address "123 Main St, Anytown, WA 98001" \
   --buyer "Jane Doe / HARBOR HOLDINGS INC. (UBI 605 000 000)" \
   --buyer-type "Individual buyer (not private equity)" \
-  --sba-json out/sba_hits.json \
-  --model-json out/model.json \
+  --sba-json smb-deal-analyzer-runs/harbor-mail/sba_hits.json \
+  --model-json smb-deal-analyzer-runs/harbor-mail/model.json \
   --filter-naics 561431 \
-  --timeline-json out/timeline.json \
+  --timeline-json smb-deal-analyzer-runs/harbor-mail/timeline.json \
+  --conclusion "Individual buyer (not private equity) acquired the store via Harbor Holdings Inc." \
+  --conclusion "Financed with a $900K SBA 7(a) loan; estimated price is ~$950K–$1.15M depending on down payment." \
+  --notes-item "Records before 2016 were not reviewed in this report." \
   --format all \
-  --output out/Harbor_Mail_Report
+  --output smb-deal-analyzer-runs/harbor-mail/Harbor_Mail_Report
 ```
 
 ## Workflow
@@ -142,6 +150,9 @@ python3 scripts/deal_analyzer.py render-report \
      PDFs! Separate **equipment leases** (copiers/POS) from **acquisition bank
      liens**.
    - Stop immediately on any CAPTCHA/Turnstile/hCaptcha and hand off to user.
+   - **Cap follow-up SOS loops:** once the active buyer, governors, and last 2
+     prior entities are verified, move promptly to UCC + report generation
+     instead of chasing every governor's unrelated side LLCs.
 4. **Build P1 Ownership History (who bought & sold previously):**
    - Combine active + inactive entities at the street address from state SOS/DOR,
      prior `Change of Ownership` SBA borrowers, **local news / BBB profiles**,
@@ -156,11 +167,20 @@ python3 scripts/deal_analyzer.py render-report \
      small-business buyer**, not institutional PE.
    - Multi-state Delaware LLC/LP + institutional board + Form D + non-SBA
      credit facility → **likely PE / search fund**.
-6. **Model & Render Dossier:**
-   - Run `model-deal` and `render-report`.
-   - Always label **`FACT`** (government filing) vs. **`CALCULATED`** (exact
-     math) vs. **`ESTIMATE`** (LTV back-solve), and list any **blocked checks**
-     explicitly rather than guessing.
+6. **Model & Render Report (Human-Ready Output):**
+   - Run `model-deal` and `render-report` saving **all outputs inside `smb-deal-analyzer-runs/<business-slug>/`**.
+   - Write like a **human analyst memo** — **never** include internal CLI flags
+     (`--all-decades`), priority tiers (`P0`/`P1`), developer jargon, or local
+     filesystem paths inside the report text. For example, write *"Records
+     before 2016 were not reviewed in this report."*
+   - Pass `--sde-assumed` whenever seller profit (SDE) was not disclosed and an
+     illustrative baseline is used.
+   - Pass **3–4 crisp `--conclusion` bullets** (not one giant paragraph) and
+     use **`--notes-item`** bullets for disambiguation (e.g., unrelated
+     same-name stores) and unchecked/blocked records—never stuff unrelated
+     companies inside a store's own Ownership History row.
+   - Always distinguish verified government **facts** from calculated or
+     estimated figures.
 
 ## Utility Script Subcommands (`scripts/deal_analyzer.py`)
 
@@ -168,7 +188,7 @@ python3 scripts/deal_analyzer.py render-report \
 | :--- | :--- | :--- |
 | `sba-lookup` | Downloads (once, cached) & searches `data.sba.gov` 7(a)/504 FOIA CSVs | `--query` (repeatable), `--limit` (required), `--output`, `--all-decades`, `--cache-dir`, `--no-cache`, `--csv-path` |
 | `model-deal` | Computes LTV price back-solve, `PMT` debt service, DSCR, total interest & rate × SDE matrices | `--loan`, `--rate`, `--term-months`, `--sde`, `--revenue`, `--fees-wc`, `--seller-note`, `--output` |
-| `render-report` | Generates a plain-English **Business Sale & Buyer Report** (`.pdf`, `.docx`, `.html`, `.md`) with Goal box, plain-English loan statuses, Cash Flow vs. DSCR explanations, and Bottom Line conclusion | `--deal-name`, `--sba-json`, `--model-json`, `--format all\|pdf\|docx\|html\|md`, `--filter-naics`, `--timeline-json`, `--output` |
+| `render-report` | Generates a Business Sale & Buyer Report (`.pdf`, `.docx`, `.html`, `.md`) with page numbers, Goal box, SBA status glossary (incl. `COMMIT`), Cash Flow vs. DSCR explanations, Conclusion bullets, and Notes & Limitations | `--deal-name`, `--sba-json`, `--model-json`, `--sde-assumed`, `--conclusion` (repeatable), `--notes-item` (repeatable), `--format all\|pdf\|docx\|html\|md`, `--filter-naics`, `--timeline-json`, `--output` |
 
 ## Rate Limiting & Network Access
 

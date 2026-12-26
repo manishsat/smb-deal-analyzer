@@ -24,11 +24,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from typing import Any
 
 SBA_DATASET_PAGE = "https://data.sba.gov/dataset/7a-504-foia"
 DEFAULT_CACHE_DIR = os.path.expanduser("~/.cache/smb-deal-analyzer")
-USER_AGENT = "smb-deal-analyzer/1.2 (+https://data.sba.gov)"
+USER_AGENT = "smb-deal-analyzer/1.0.1 (+https://data.sba.gov)"
 MIN_REQUEST_INTERVAL_SEC = 1.0  # Polite cap: 1 req/sec
 _last_request_ts = 0.0
 
@@ -371,14 +372,34 @@ def _fmt_usd(val: Any) -> str:
         return str(val)
 
 
+def _fmt_date(val: Any) -> str:
+    s = str(val or "").strip()
+    if not s or s.lower() == "not funded":
+        return s or "Not funded"
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m-%d-%Y"):
+        try:
+            return datetime.strptime(s, fmt).strftime("%b %-d, %Y")
+        except ValueError:
+            continue
+    return s
+
+
 def _human_status(row: dict[str, Any]) -> str:
     raw = str(row.get("LoanStatus", "")).strip().upper()
     label = STATUS_EXPLAINED.get(raw, raw or "Unknown")
     if row.get("PaidInFullDate"):
-        return f"{label} — {row['PaidInFullDate']}"
+        return f"{label} — {_fmt_date(row['PaidInFullDate'])}"
     if row.get("ChargeOffDate"):
-        return f"{label} — {row['ChargeOffDate']}"
+        return f"{label} — {_fmt_date(row['ChargeOffDate'])}"
     return label
+
+
+def _sba_dataset_label(sba: dict[str, Any], matches: list[dict[str, Any]]) -> str:
+    is_504 = any(str(m.get("Program", "")).strip().upper() == "504" for m in matches)
+    prog = "504" if is_504 else "7(a)"
+    scope = "FY1991–Present" if sba.get("all_decades") else ("FY2010–Present" if is_504 else "FY2020–Present")
+    as_of = _fmt_date(sba.get("as_of_date", ""))
+    return f"U.S. SBA {prog} Public Loan Dataset ({scope}, as of {as_of})" if as_of else f"U.S. SBA {prog} Public Loan Dataset ({scope})"
 
 
 def _build_report_data(args: argparse.Namespace) -> dict[str, Any]:
@@ -404,9 +425,9 @@ def _build_report_data(args: argparse.Namespace) -> dict[str, Any]:
 
     ds = mdl["debt_service"]
     inp = mdl["inputs"]
-    src_str = sba.get("source", "")
-    if isinstance(src_str, list):
-        src_str = ", ".join(src_str)
+    sde_assumed = bool(getattr(args, "sde_assumed", False))
+    as_of_display = _fmt_date(sba.get("as_of_date", "")) or "unknown"
+    dataset_label = _sba_dataset_label(sba, matches)
 
     goal_text = args.goal or (
         f"This report explains who recently bought {args.deal_name}"
@@ -416,25 +437,29 @@ def _build_report_data(args: argparse.Namespace) -> dict[str, Any]:
         "after loan payments, and who owned the business previously."
     )
 
-    # Plain-English default conclusion if none passed
     low_p = mdl["ltv_scenarios"][0]["est_purchase_price"]
     high_p = mdl["ltv_scenarios"][2]["est_purchase_price"]
     low_m = mdl["ltv_scenarios"][0]["implied_sde_multiple"]
     high_m = mdl["ltv_scenarios"][2]["implied_sde_multiple"]
-    conclusion_bullets = []
+    conclusion_bullets: list[str] = []
     if args.conclusion:
-        conclusion_bullets.append(args.conclusion)
+        for item in args.conclusion:
+            for line in str(item).splitlines():
+                line = line.strip().lstrip("-• ").strip()
+                if line:
+                    conclusion_bullets.append(line)
     else:
+        sde_phrase = "assumed annual profit" if sde_assumed else "reported annual profit"
         conclusion_bullets = [
             f"Who bought it: {args.buyer or 'See identified entity above'}.",
             (
                 f"Financing & estimated price: The buyer used a verified {_fmt_usd(inp['loan'])} "
                 f"SBA 7(a) loan ({inp['annual_rate']*100:.2f}% initial rate, {int(inp['term_months']/12)}-year term). "
                 f"Depending on the down payment (10%–20%), the estimated purchase price is "
-                f"{_fmt_usd(low_p)} to {_fmt_usd(high_p)} ({low_m:.2f}x–{high_m:.2f}x reported annual profit)."
+                f"{_fmt_usd(low_p)} to {_fmt_usd(high_p)} ({low_m:.2f}x–{high_m:.2f}x {sde_phrase})."
             ),
             (
-                f"Cash-flow cushion: At {_fmt_usd(inp['sde'])} annual profit (SDE), loan payments take "
+                f"Cash-flow cushion: At {_fmt_usd(inp['sde'])} {sde_phrase}, loan payments take "
                 f"{_fmt_usd(ds['annual_debt_service'])}/yr, leaving about "
                 f"{_fmt_usd(ds['annual_cf_after_debt_pre_tax'])}/yr before taxes and owner pay "
                 f"({ds['dscr_pre_owner_comp']:.2f}x coverage ratio). Lowering the interest rate via "
@@ -442,14 +467,23 @@ def _build_report_data(args: argparse.Namespace) -> dict[str, Any]:
             ),
         ]
 
+    notes_items: list[str] = []
+    if getattr(args, "notes_item", None):
+        for item in args.notes_item:
+            for line in str(item).splitlines():
+                line = line.strip().lstrip("-• ").strip()
+                if line:
+                    notes_items.append(line)
+
     return {
         "title": f"{args.deal_name} — Business Sale & Buyer Report",
         "address": args.address or "N/A",
         "buyer": args.buyer or "N/A",
         "buyer_type": args.buyer_type or "Individual / small-business buyer (verify via state SOS filing)",
         "goal": goal_text,
-        "sba_source": src_str,
-        "as_of_date": sba.get("as_of_date", "unknown"),
+        "dataset_label": dataset_label,
+        "as_of_date": as_of_display,
+        "sde_assumed": sde_assumed,
         "inp": inp,
         "ds": ds,
         "ltv_scenarios": mdl["ltv_scenarios"],
@@ -460,12 +494,19 @@ def _build_report_data(args: argparse.Namespace) -> dict[str, Any]:
         "rate_grid": mdl["rate_grid"],
         "sensitivity": mdl["sensitivity"],
         "conclusion_bullets": conclusion_bullets,
+        "notes_items": notes_items,
         "note": args.note or "",
     }
 
 
 def _render_markdown(d: dict[str, Any]) -> str:
     inp, ds = d["inp"], d["ds"]
+    sde_tag = "Assumed (Not Disclosed)" if d["sde_assumed"] else "Seller / Input"
+    sde_label = (
+        "Annual Business Profit (SDE, illustrative baseline)"
+        if d["sde_assumed"]
+        else "Annual Business Profit (SDE, before loan & taxes)"
+    )
     lines = [
         f"# {d['title']}",
         "",
@@ -476,7 +517,7 @@ def _render_markdown(d: dict[str, Any]) -> str:
         f"- **Business Address:** {d['address']}",
         f"- **Current Buyer:** {d['buyer']}",
         f"- **Buyer Type:** {d['buyer_type']}",
-        f"- **Public Loan Data Source:** U.S. SBA 7(a) FOIA dataset *(data as of {d['as_of_date']})*",
+        f"- **Public Loan Data Source:** {d['dataset_label']}",
         "",
         "## 1. Key Numbers at a Glance (Fact vs. Estimate)",
         "",
@@ -485,7 +526,7 @@ def _render_markdown(d: dict[str, Any]) -> str:
         f"| SBA 7(a) Loan Amount | {_fmt_usd(inp['loan'])} at {inp['annual_rate']*100:.2f}% over {int(inp['term_months']/12)} years ({inp['term_months']} mos) | **Fact (Government Record)** |",
         f"| Estimated Monthly / Annual Loan Payment | {_fmt_usd(ds['monthly_pi'])}/mo ({_fmt_usd(ds['annual_debt_service'])}/yr) | **Calculated** |",
         f"| Total Interest Paid Over {int(inp['term_months']/12)} Years *(if rate stays flat)* | {_fmt_usd(ds['total_interest_over_term'])} | **Calculated** |",
-        f"| Annual Business Profit (SDE, before loan & taxes) | {_fmt_usd(inp['sde'])} | **Seller / Input** |",
+        f"| {sde_label} | {_fmt_usd(inp['sde'])} | **{sde_tag}** |",
         f"| Cash Flow Left After Loan Payments *(pre-tax)* | {_fmt_usd(ds['annual_cf_after_debt_pre_tax'])}/yr | **Calculated** |",
         f"| Safety Cushion Ratio (DSCR) | {ds['dscr_pre_owner_comp']:.2f}x *(makes ${ds['dscr_pre_owner_comp']:.2f} per $1.00 owed)* | **Calculated** |",
     ]
@@ -497,9 +538,13 @@ def _render_markdown(d: dict[str, Any]) -> str:
         "## 2. Estimated Purchase Price (Back-Solved from Loan Amount)",
         "",
         f"*Because the SBA publishes only the **loan amount** (not the final sale contract), the prices below are estimates based on typical down payments (10%–25%), assuming {_fmt_usd(inp['fees_wc'])} in closing fees/working capital and {_fmt_usd(inp['seller_note'])} in seller financing.*",
+    ]
+    if d["sde_assumed"]:
+        lines += ["", f"*Note: Actual business profit was not publicly disclosed. The Price ÷ Profit multiples below use an illustrative {_fmt_usd(inp['sde'])} baseline only.*"]
+    lines += [
         "",
         "| Down Payment / LTV | Total Project Cost | Est. Cash Down | Est. Purchase Price | Price ÷ Profit (SDE) | Price ÷ Revenue |",
-        "| :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: |",
     ]
     for s in d["ltv_scenarios"]:
         down_pct = (1 - s["ltv"]) * 100
@@ -516,7 +561,7 @@ def _render_markdown(d: dict[str, Any]) -> str:
             "",
             f"## {sec}. Ownership History (Who Bought & Sold)",
             "",
-            "| Period | Owner / Principal | Company Name (UBI) | Source | Plain-English Summary |",
+            "| Period | Owner / Principal | Company Name (UBI) | Source | Summary |",
             "| :--- | :--- | :--- | :--- | :--- |",
         ]
         for t in d["timeline"]:
@@ -530,12 +575,12 @@ def _render_markdown(d: dict[str, Any]) -> str:
         "",
         f"## {sec}. Public SBA 7(a) Loan Records for This Store",
         "",
-        "| Borrower | Lender (State) | Loan Amount | Approved / Funded | Rate & Term | Jobs | Loan Status (Plain English) |",
+        "| Borrower | Lender (State) | Loan Amount | Approved / Funded | Rate & Term | Jobs | Status |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :--- |",
     ]
     for m in d["matches"]:
         lender = f"{m.get('BankName','')} ({m.get('BankState','')})"
-        ad = f"{m.get('ApprovalDate','')} / {m.get('FirstDisbursementDate','Not funded')}"
+        ad = f"{_fmt_date(m.get('ApprovalDate',''))} / {_fmt_date(m.get('FirstDisbursementDate','Not funded'))}"
         rtype = RATE_TYPE_EXPLAINED.get(str(m.get("FixedorVariableInterestInd","")).strip(), "")
         rt = f"{m.get('InitialInterestRate','')}% {rtype}, {_clean_num_str(m.get('TermInMonths'))} mos"
         lines.append(
@@ -547,15 +592,19 @@ def _render_markdown(d: dict[str, Any]) -> str:
 
     lines += [
         "",
-        "**Quick Glossary of SBA Loan Status Terms:**",
+        "**Glossary of SBA Loan Status Terms:**",
         "- **Paid in Full (`P I F`):** Loan was completely paid off (early or on schedule).",
         "- **Charged Off (`CHGOFF`):** **NOT paid off.** The borrower defaulted, and the lender wrote off the remaining unpaid balance as a loss.",
         "- **Cancelled (`CANCLD`):** Loan was approved, never funded, and the deal did not close.",
         "- **Active (`EXEMPT`):** Loan is currently open and in good standing.",
+        "- **Committed (`COMMIT`):** Loan is approved and awaiting disbursement (not yet funded).",
         "",
         f"## {sec+1}. Cash Flow Left After Loan Payments — Dollars in Your Pocket Each Year",
         "",
-        "This table answers: **\"How many dollars are left each year after paying the bank?\"** (Calculated as Annual Profit − Annual Loan Payments, before taxes and owner living expenses. Higher is better.)",
+        (
+            f"*Illustrative only — actual business profit was not publicly disclosed (modeled around {_fmt_usd(inp['sde'])}).* "
+            if d["sde_assumed"] else ""
+        ) + "This table answers: **\"How many dollars are left each year after paying the bank?\"** (Annual Profit − Annual Loan Payments, before taxes and owner living expenses. Higher is better.)",
         "",
         "| Annual Profit (SDE) \\ Rate | " + " | ".join(d["rate_grid"]) + " |",
         "| :--- | " + " | ".join([":---:"] * len(d["rate_grid"])) + " |",
@@ -584,8 +633,17 @@ def _render_markdown(d: dict[str, Any]) -> str:
     ]
     for b in d["conclusion_bullets"]:
         lines.append(f"- {b}")
-    if d["note"]:
-        lines += ["", f"*{d['note']}*"]
+
+    if d["notes_items"] or d["note"]:
+        lines += [
+            "",
+            "### Notes & Limitations",
+            "",
+        ]
+        for n in d["notes_items"]:
+            lines.append(f"- {n}")
+        if d["note"]:
+            lines.append(f"- {d['note']}")
 
     return "\n".join(lines) + "\n"
 
@@ -595,10 +653,16 @@ def _render_html(d: dict[str, Any]) -> str:
     inp, ds = d["inp"], d["ds"]
     base_sde = round(inp["sde"], 0)
     base_rate = f"{inp['annual_rate']*100:.1f}%"
-
-    def td_cls(val_str: str, is_base: bool = False, extra: str = "") -> str:
-        cls = "base-cell" if is_base else extra
-        return f'<td class="{cls}">{esc(val_str)}</td>' if cls else f"<td>{esc(val_str)}</td>"
+    sde_tag_html = (
+        '<span class="tag tag-input">Assumed (Not Disclosed)</span>'
+        if d["sde_assumed"]
+        else '<span class="tag tag-input">Seller / Input</span>'
+    )
+    sde_row_label = (
+        "Annual Business Profit (SDE, <em>illustrative baseline</em>)"
+        if d["sde_assumed"]
+        else "Annual Business Profit (SDE, pre-loan &amp; pre-tax)"
+    )
 
     ltv_rows_html = ""
     for s in d["ltv_scenarios"]:
@@ -631,7 +695,7 @@ def _render_html(d: dict[str, Any]) -> str:
         timeline_html = f"""
         <h2>{sec}. Ownership History (Who Bought &amp; Sold)</h2>
         <table>
-          <thead><tr><th>Period</th><th>Owner / Principal</th><th>Company Name</th><th>Source</th><th>Plain-English Summary</th></tr></thead>
+          <thead><tr><th>Period</th><th>Owner / Principal</th><th>Company Name</th><th>Source</th><th>Summary</th></tr></thead>
           <tbody>{trows}</tbody>
         </table>"""
         sec += 1
@@ -639,7 +703,7 @@ def _render_html(d: dict[str, Any]) -> str:
     sba_rows_html = ""
     for m in d["matches"]:
         lender = f"{m.get('BankName','')} ({m.get('BankState','')})"
-        ad = f"{m.get('ApprovalDate','')} / {m.get('FirstDisbursementDate','Not funded')}"
+        ad = f"{_fmt_date(m.get('ApprovalDate',''))} / {_fmt_date(m.get('FirstDisbursementDate','Not funded'))}"
         rtype = RATE_TYPE_EXPLAINED.get(str(m.get("FixedorVariableInterestInd","")).strip(), "")
         rt = f"{m.get('InitialInterestRate','')}% {rtype}, {_clean_num_str(m.get('TermInMonths'))} mos"
         st_raw = str(m.get("LoanStatus", "")).strip().upper()
@@ -666,8 +730,8 @@ def _render_html(d: dict[str, Any]) -> str:
             is_base = is_base_sde and rk == base_rate
             cf_v = row["cash_flow_after_debt"][rk]
             ds_v = row["dscr"][rk]
-            cf_extra = "low-cell" if cf_v < 80000 else ("hi-cell" if cf_v >= 180000 else "")
-            ds_extra = "low-cell" if ds_v < 1.35 else ("hi-cell" if ds_v >= 1.75 else "")
+            cf_extra = "low-cell" if cf_v < 0 else ("hi-cell" if cf_v >= ds["annual_debt_service"] * 0.75 else "")
+            ds_extra = "low-cell" if ds_v < 1.25 else ("hi-cell" if ds_v >= 1.75 else "")
             cf_cells += f"<td class='num {'base-cell' if is_base else cf_extra}'>{_fmt_usd(cf_v)}</td>"
             dscr_cells += f"<td class='num {'base-cell' if is_base else ds_extra}'>{ds_v:.2f}x</td>"
         lbl_cls = "strong" if is_base_sde else ""
@@ -679,50 +743,104 @@ def _render_html(d: dict[str, Any]) -> str:
         f"<tr><td>Profit Margin (SDE ÷ {_fmt_usd(inp['revenue'])} sales)</td><td class='num'>{ds['sde_margin_pct']*100:.1f}%</td><td><span class='tag tag-calc'>Calculated</span></td></tr>"
         if ds.get("sde_margin_pct") is not None else ""
     )
-    extra_note = f"<p class='muted'>{esc(d['note'])}</p>" if d["note"] else ""
+    assumed_ltv_note = (
+        f"<p class='assumed-note'><strong>Note:</strong> Actual business profit was not publicly disclosed. The <em>Price &divide; Profit</em> multiples below use an illustrative {_fmt_usd(inp['sde'])} baseline only.</p>"
+        if d["sde_assumed"] else ""
+    )
+    assumed_sens_note = (
+        f"<p class='assumed-note'><strong>Illustrative only:</strong> Actual business profit (SDE) was not publicly disclosed; this grid is centered on an assumed {_fmt_usd(inp['sde'])} annual profit.</p>"
+        if d["sde_assumed"] else ""
+    )
 
+    notes_all = list(d["notes_items"])
+    if d["note"]:
+        notes_all.append(d["note"])
+    notes_html = ""
+    if notes_all:
+        notes_li = "".join(f"<li>{esc(n)}</li>" for n in notes_all)
+        notes_html = f"""
+        <div class="notes-box">
+          <h3>Notes &amp; Limitations</h3>
+          <ul>{notes_li}</ul>
+        </div>"""
+
+    css_title = d["title"].replace("\\", "\\\\").replace('"', '\\"')
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>{esc(d['title'])}</title>
 <style>
-  @page {{ size: letter; margin: 0.5in 0.5in 0.55in 0.5in; }}
-  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1e293b; font-size: 9.5pt; line-height: 1.42; margin: 0; padding: 0; }}
+  @page {{
+    size: letter;
+    margin: 0.44in 0.46in 0.62in 0.46in;
+    @bottom-left {{
+      content: "{css_title}";
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 7.4pt;
+      color: #64748b;
+      border-top: 0.5pt solid #cbd5e1;
+      padding-top: 5px;
+      vertical-align: top;
+      text-align: left;
+    }}
+    @bottom-center {{
+      content: "";
+      border-top: 0.5pt solid #cbd5e1;
+      padding-top: 5px;
+    }}
+    @bottom-right {{
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 7.4pt;
+      color: #64748b;
+      border-top: 0.5pt solid #cbd5e1;
+      padding-top: 5px;
+      vertical-align: top;
+      text-align: right;
+      white-space: nowrap;
+    }}
+  }}
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1e293b; font-size: 9.1pt; line-height: 1.38; margin: 0; padding: 0; }}
   .keep-together {{ break-inside: avoid; page-break-inside: avoid; }}
-  .hero {{ background: #1b365d; color: #fff; padding: 18px 22px; border-radius: 6px; margin-bottom: 14px; }}
-  .hero h1 {{ margin: 0 0 6px 0; font-size: 17pt; font-weight: 700; letter-spacing: -0.2px; }}
-  .hero .sub {{ font-size: 9.5pt; color: #dbeafe; margin: 0; }}
-  .goal-box {{ background: #eff6ff; border-left: 4px solid #1b365d; padding: 10px 14px; border-radius: 4px; margin-bottom: 12px; }}
-  .goal-box h2 {{ margin: 0 0 4px 0; font-size: 10.5pt; border: none; padding: 0; color: #1b365d; }}
-  .meta-grid {{ display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }}
-  .meta-card {{ flex: 1 1 22%; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 7px 10px; }}
-  .meta-card .k {{ font-size: 7.5pt; text-transform: uppercase; color: #64748b; letter-spacing: 0.4px; font-weight: 600; }}
-  .meta-card .v {{ font-size: 9.2pt; font-weight: 600; color: #0f172a; margin-top: 2px; }}
-  h2 {{ font-size: 11.5pt; color: #1b365d; border-bottom: 2px solid #1b365d; padding-bottom: 3px; margin: 16px 0 7px 0; page-break-after: avoid; }}
-  p {{ margin: 4px 0 7px 0; }}
-  table {{ width: 100%; border-collapse: collapse; margin: 6px 0 10px 0; font-size: 8.6pt; page-break-inside: avoid; }}
-  th {{ background: #1b365d; color: #fff; padding: 6px 7px; text-align: left; font-weight: 600; border: 1px solid #1b365d; }}
-  td {{ padding: 5.5px 7px; border: 1px solid #cbd5e1; vertical-align: top; }}
+  .hero {{ background: #1b365d; color: #fff; padding: 15px 19px; border-radius: 6px; margin-bottom: 11px; }}
+  .hero h1 {{ margin: 0 0 4px 0; font-size: 16pt; font-weight: 700; letter-spacing: -0.2px; }}
+  .hero .sub {{ font-size: 9pt; color: #dbeafe; margin: 0; }}
+  .goal-box {{ background: #eff6ff; border-left: 4px solid #1b365d; padding: 8px 12px; border-radius: 4px; margin-bottom: 10px; }}
+  .goal-box h2 {{ margin: 0 0 3px 0; font-size: 10pt; border: none; padding: 0; color: #1b365d; }}
+  .meta-grid {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 11px; }}
+  .meta-card {{ flex: 1 1 22%; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 6px 9px; }}
+  .meta-card .k {{ font-size: 7.2pt; text-transform: uppercase; color: #64748b; letter-spacing: 0.4px; font-weight: 600; }}
+  .meta-card .v {{ font-size: 8.8pt; font-weight: 600; color: #0f172a; margin-top: 2px; }}
+  h2 {{ font-size: 11pt; color: #1b365d; border-bottom: 1.5px solid #1b365d; padding-bottom: 2px; margin: 13px 0 6px 0; page-break-after: avoid; }}
+  h3 {{ font-size: 9.2pt; color: #334155; margin: 0 0 4px 0; }}
+  p {{ margin: 3px 0 6px 0; }}
+  table {{ width: 100%; border-collapse: collapse; margin: 5px 0 8px 0; font-size: 8.2pt; page-break-inside: avoid; }}
+  th {{ background: #1b365d; color: #fff; padding: 5px 6px; text-align: left; font-weight: 600; border: 1px solid #1b365d; }}
+  td {{ padding: 4.5px 6px; border: 1px solid #cbd5e1; vertical-align: top; }}
   tbody tr:nth-child(even) {{ background: #f8fafc; }}
   .num {{ text-align: right; white-space: nowrap; }}
   .strong {{ font-weight: 700; color: #0f172a; }}
-  .muted {{ color: #475569; font-size: 8.2pt; }}
+  .muted {{ color: #475569; font-size: 7.9pt; }}
+  .assumed-note {{ background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 5px 8px; font-size: 7.9pt; color: #92400e; margin: 4px 0 6px 0; }}
   .base-cell {{ background: #fef3c7 !important; font-weight: 700; color: #92400e; }}
   .low-cell {{ background: #fee2e2 !important; color: #991b1b; }}
   .hi-cell {{ background: #dcfce7 !important; color: #166534; }}
-  .tag, .badge {{ display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 7.7pt; font-weight: 600; }}
+  .tag, .badge {{ display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 7.4pt; font-weight: 600; }}
   .tag-fact, .badge-good {{ background: #dcfce7; color: #166534; }}
   .tag-calc {{ background: #e0f2fe; color: #075985; }}
   .tag-input, .badge-warn {{ background: #fef3c7; color: #92400e; }}
   .badge-bad {{ background: #fee2e2; color: #991b1b; }}
-  .glossary {{ background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 7px 12px; font-size: 8.2pt; margin: 6px 0 10px 0; }}
-  .glossary ul {{ margin: 3px 0 0 16px; padding: 0; }}
-  .glossary li {{ margin-bottom: 2px; }}
-  .conclusion {{ background: #ecfdf5; border-left: 4px solid #15803d; border-radius: 4px; padding: 10px 14px; margin-top: 10px; page-break-inside: avoid; }}
-  .conclusion ul {{ margin: 4px 0 0 16px; padding: 0; }}
+  .glossary {{ background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 6px 11px; font-size: 7.9pt; margin: 5px 0 8px 0; }}
+  .glossary ul {{ margin: 2px 0 0 15px; padding: 0; }}
+  .glossary li {{ margin-bottom: 1.5px; }}
+  .conclusion {{ background: #ecfdf5; border-left: 4px solid #15803d; border-radius: 4px; padding: 9px 13px; margin-top: 6px; page-break-inside: avoid; }}
+  .conclusion ul {{ margin: 3px 0 0 16px; padding: 0; }}
   .conclusion li {{ margin-bottom: 4px; }}
-  .footer {{ margin-top: 14px; font-size: 7.6pt; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 6px; }}
+  .notes-box {{ background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 8px 12px; margin-top: 9px; font-size: 8.1pt; color: #334155; page-break-inside: avoid; }}
+  .notes-box ul {{ margin: 3px 0 0 15px; padding: 0; }}
+  .notes-box li {{ margin-bottom: 3px; }}
+  .footer {{ margin-top: 11px; font-size: 7.4pt; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 5px; }}
 </style>
 </head>
 <body>
@@ -749,7 +867,7 @@ def _render_html(d: dict[str, Any]) -> str:
       <tr><td>SBA 7(a) Loan Amount</td><td class="num strong">{_fmt_usd(inp['loan'])} at {inp['annual_rate']*100:.2f}% ({inp['term_months']} mos)</td><td><span class="tag tag-fact">Fact (Gov. Record)</span></td></tr>
       <tr><td>Monthly / Annual Loan Payment</td><td class="num">{_fmt_usd(ds['monthly_pi'])}/mo &nbsp;({_fmt_usd(ds['annual_debt_service'])}/yr)</td><td><span class="tag tag-calc">Calculated</span></td></tr>
       <tr><td>Total Interest Over {int(inp['term_months']/12)} Years <em>(flat rate)</em></td><td class="num">{_fmt_usd(ds['total_interest_over_term'])}</td><td><span class="tag tag-calc">Calculated</span></td></tr>
-      <tr><td>Annual Business Profit (SDE, pre-loan &amp; pre-tax)</td><td class="num">{_fmt_usd(inp['sde'])}</td><td><span class="tag tag-input">Seller / Input</span></td></tr>
+      <tr><td>{sde_row_label}</td><td class="num">{_fmt_usd(inp['sde'])}</td><td>{sde_tag_html}</td></tr>
       <tr><td>Cash Flow Left After Loan Payments <em>(pre-tax)</em></td><td class="num strong">{_fmt_usd(ds['annual_cf_after_debt_pre_tax'])}/yr</td><td><span class="tag tag-calc">Calculated</span></td></tr>
       <tr><td>Safety Cushion Ratio (DSCR)</td><td class="num strong">{ds['dscr_pre_owner_comp']:.2f}x <span class="muted">(${ds['dscr_pre_owner_comp']:.2f} per $1 owed)</span></td><td><span class="tag tag-calc">Calculated</span></td></tr>
       {margin_row}
@@ -758,6 +876,7 @@ def _render_html(d: dict[str, Any]) -> str:
 
   <h2>2. Estimated Purchase Price (Back-Solved from Loan Amount)</h2>
   <p class="muted">Because the SBA publishes only the <strong>loan amount</strong> (not the signed purchase contract), the prices below are estimates based on typical down payments (10%–25%), assuming {_fmt_usd(inp['fees_wc'])} in closing fees/working capital and {_fmt_usd(inp['seller_note'])} in seller financing.</p>
+  {assumed_ltv_note}
   <table>
     <thead><tr><th>Down Payment / LTV</th><th class="num">Total Project Cost</th><th class="num">Est. Cash Down</th><th class="num">Est. Purchase Price</th><th class="num">Price ÷ Profit</th><th class="num">Price ÷ Sales</th></tr></thead>
     <tbody>{ltv_rows_html}</tbody>
@@ -765,24 +884,28 @@ def _render_html(d: dict[str, Any]) -> str:
 
   {timeline_html}
 
+  <div class="keep-together">
   <h2>{sec}. Public SBA 7(a) Loan Records for This Store</h2>
   <table>
-    <thead><tr><th>Borrower</th><th>Lender (State)</th><th class="num">Loan Amount</th><th>Approved / Funded</th><th>Rate &amp; Term</th><th class="num">Jobs</th><th>Loan Status (Plain English)</th></tr></thead>
+    <thead><tr><th>Borrower</th><th>Lender (State)</th><th class="num">Loan Amount</th><th>Approved / Funded</th><th>Rate &amp; Term</th><th class="num">Jobs</th><th>Status</th></tr></thead>
     <tbody>{sba_rows_html}</tbody>
   </table>
   {excl_note}
   <div class="glossary">
-    <strong>Quick Glossary of SBA Loan Status Terms:</strong>
+    <strong>Glossary of SBA Loan Status Terms:</strong>
     <ul>
       <li><strong>Paid in Full (P I F):</strong> The loan was completely paid off (early or on schedule).</li>
       <li><strong>Charged Off (CHGOFF):</strong> <strong>NOT paid off.</strong> The borrower defaulted and the lender wrote off the remaining unpaid balance as a loss.</li>
       <li><strong>Cancelled (CANCLD):</strong> Loan was approved, never funded, and the deal fell through.</li>
       <li><strong>Active (EXEMPT):</strong> Loan is currently open and in good standing.</li>
+      <li><strong>Committed (COMMIT):</strong> Loan is approved and awaiting disbursement (not yet funded).</li>
     </ul>
+  </div>
   </div>
 
   <div class="keep-together">
   <h2>{sec+1}. Cash Flow Left After Loan Payments — Dollars in Your Pocket Each Year</h2>
+  {assumed_sens_note}
   <p>This table answers: <strong>&ldquo;How many dollars are left each year after paying the bank?&rdquo;</strong> (Annual Profit minus Annual Loan Payments, before taxes and owner living expenses. Higher is better; yellow cell = current baseline.)</p>
   <table>
     <thead><tr><th class="num">Annual Profit (SDE) / Rate</th>{cf_hdr}</tr></thead>
@@ -799,13 +922,15 @@ def _render_html(d: dict[str, Any]) -> str:
   </table>
   </div>
 
+  <div class="keep-together">
   <h2>{sec+3}. Bottom Line / Conclusion</h2>
   <div class="conclusion">
     <ul>{concl_li}</ul>
-    {extra_note}
+  </div>
+  {notes_html}
   </div>
 
-  <div class="footer">Source: U.S. Small Business Administration 7(a) FOIA public dataset ({esc(str(d['sba_source']))}, as of {esc(d['as_of_date'])}), WA Secretary of State &amp; UCC filings, and user-provided inputs. Estimates are clearly labeled.</div>
+  <div class="footer">Sources: {esc(d['dataset_label'])}, state business &amp; UCC filings, and public records. Estimates and assumptions are clearly labeled above.</div>
 </body>
 </html>
 """
@@ -926,8 +1051,10 @@ def build_parser() -> argparse.ArgumentParser:
     s3.add_argument("--buyer", help="Identified buyer / legal entity")
     s3.add_argument("--buyer-type", help="Plain-English classification (e.g., 'Individual buyer (not private equity)')")
     s3.add_argument("--goal", help="Optional custom Goal paragraph for top of report")
-    s3.add_argument("--conclusion", help="Optional custom Conclusion takeaway")
-    s3.add_argument("--note", help="Optional closing footnote")
+    s3.add_argument("--sde-assumed", action="store_true", help="Mark annual profit (SDE) as Assumed (Not Disclosed) instead of Seller / Input")
+    s3.add_argument("--conclusion", action="append", help="Short conclusion bullet (repeatable for crisp bullet points)")
+    s3.add_argument("--notes-item", action="append", help="Disambiguation or unchecked-record bullet for Notes & Limitations (repeatable)")
+    s3.add_argument("--note", help="Optional extra note added under Notes & Limitations")
     s3.add_argument("--sba-json", required=True, help="Path to sba-lookup output JSON")
     s3.add_argument("--model-json", required=True, help="Path to model-deal output JSON")
     s3.add_argument("--filter-naics", help="Exclude unrelated tenant/PMB rows outside this NAICS prefix")

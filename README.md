@@ -22,7 +22,7 @@ Choose **one** install method per machine to avoid duplicate entries.
 
 ## Quick Start (Standalone CLI)
 
-All outputs should be saved **outside** this repository (for example, in `../smb-deal-analyzer-runs/<deal-slug>/`).
+All outputs (both JSONs and final reports) should be saved inside a single per-business folder **outside** this repository (for example, `../smb-deal-analyzer-runs/<deal-slug>/`).
 
 ```bash
 # 1. Search U.S. SBA 7(a) FOIA data (caches FY2020–Present locally for fast reuse)
@@ -45,7 +45,7 @@ python3 skills/smb-deal-analyzer/scripts/deal_analyzer.py model-deal \
   --seller-note 0 \
   --output ../smb-deal-analyzer-runs/harbor-mail/model.json
 
-# 3. Render plain-English Business Sale & Buyer Report (PDF, Word .docx, HTML, MD)
+# 3. Render Business Sale & Buyer Report (PDF with page numbers, Word .docx, HTML, MD)
 python3 skills/smb-deal-analyzer/scripts/deal_analyzer.py render-report \
   --deal-name "Harbor Mail & Print" \
   --address "123 Main St, Anytown, WA 98001" \
@@ -54,6 +54,9 @@ python3 skills/smb-deal-analyzer/scripts/deal_analyzer.py render-report \
   --sba-json ../smb-deal-analyzer-runs/harbor-mail/sba_hits.json \
   --model-json ../smb-deal-analyzer-runs/harbor-mail/model.json \
   --filter-naics 561431 \
+  --conclusion "Individual operator (not private equity) acquired the store via Harbor Holdings Inc." \
+  --conclusion "Estimated purchase price is ~$950K–$1.15M based on the verified $900K SBA 7(a) loan." \
+  --notes-item "Records before 2016 were not reviewed in this report." \
   --format all \
   --output ../smb-deal-analyzer-runs/harbor-mail/Harbor_Mail_Report
 ```
