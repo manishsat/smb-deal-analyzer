@@ -1,14 +1,27 @@
 {
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "smb-deal-analyzer",
   "displayName": "SMB Deal Analyzer",
-  "version": "1.0.2",
+  "version": "1.0.3",
+  "logo": "assets/logo.svg",
   "author": {
     "name": "Manish Satwani",
     "url": "https://github.com/manishsat"
   },
   "homepage": "https://github.com/manishsat/smb-deal-analyzer",
   "repository": "https://github.com/manishsat/smb-deal-analyzer",
-  "description": "Research who bought a small business, whether the buyer is an individual or private equity firm, how it was financed (SBA 7(a) FOIA loans & UCC liens), estimated purchase price, debt service, DSCR, and recent prior owners — output as plain-English PDF, Word, HTML, and Markdown reports.",
+  "license": "MIT",
+  "keywords": [
+    "smb",
+    "acquisition",
+    "due-diligence",
+    "sba-7a",
+    "small-business",
+    "valuation",
+    "dscr",
+    "deal-analysis"
+  ],
+  "description": "Research who bought a small business, whether the buyer is an individual or private equity firm, how it was financed (SBA 7(a) FOIA loans & UCC liens), estimated purchase price, debt service, DSCR, and recent prior owners — output as PDF, Word, HTML, and Markdown reports.",
   "suggestedPrompts": [
     "Analyze who bought [Business Name] at [Street Address] and estimate what they paid",
     "Look up SBA 7(a) loan history for [Street Address] and model cash flow after debt",
